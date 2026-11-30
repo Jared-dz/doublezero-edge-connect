@@ -111,7 +111,7 @@ must be told to discard.
 **A `coin` is not an identity.** The wire symbol is a truncated label and two markets can share one, so
 a **book** subscription that resolves to more than one is refused, and each one that is served is
 pinned to the market it was bootstrapped from. `trades` and `bbo` are not covered: neither carries a
-book to pin against, so two markets sharing a coin still merge under one name. That includes one market published under two Hyperliquid Source IDs at once, which reaches both channels twice.
+book to pin against, so two markets sharing a coin still merge under one name. That includes one market published under two Hyperliquid Source IDs at once, which reaches both channels twice. A served book stays pinned if its market moves to another Source ID, and stops updating until the client resubscribes.
 
 Client limits are fixed rather than configurable (64 clients, 256 subscriptions each, 600 inbound
 control frames per minute, a 20s heartbeat with a 60s idle reap). Both a text control frame and a
@@ -406,7 +406,7 @@ RACE = { "won": { "edge": 0, "public": 0 },
 |---|---|
 | `pending` | The public subscription is not confirmed yet, or the edge has defined none of the venue's instruments yet. That is startup. |
 | `racing` | The subscription is live and the edge defines the symbol. Counts accrue only in this state. |
-| `no_edge` | The subscription is live, but the edge does not deliver this symbol to this host: the venue's catalog has instruments and this symbol is not among them, or it has none 30 s after the input first connected. It moves to `racing` if the edge later defines the symbol. |
+| `no_edge` | The subscription is live, but the edge does not deliver this symbol to this host: the venue's catalog has instruments but the input resolves this symbol to none of them, or it has none 30 s after the input first connected. It moves to `racing` if the edge later defines the symbol. |
 | `refused` | The venue rejected the name, so it is not subscribed again until restart. See [Inputs](input-sources.md). |
 
 ## Admin surface (`/admin`)
