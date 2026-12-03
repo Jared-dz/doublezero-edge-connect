@@ -15,3 +15,4 @@ pub mod products;
 pub mod profile;
 pub mod shred;
 pub mod sinks;
+pub mod symbol;
