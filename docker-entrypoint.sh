@@ -62,6 +62,7 @@ dz_connected() {
 # no disconnect).
 shutdown() {
     trap '' TERM INT   # a second signal during cleanup is ignored
+    [ -n "$RECONNECT_PID" ] && kill -TERM "$RECONNECT_PID" 2>/dev/null || true
     if [ "$SIGNALED" = 1 ] && [ -S "$DZ_SOCK" ] && dz_connected; then
         # Before the disconnect, so a stop that times out mid-disconnect still reconnects.
         mkdir -p "$(dirname "$DZ_RECONNECT_MARKER")" && : >"$DZ_RECONNECT_MARKER" \
@@ -70,7 +71,6 @@ shutdown() {
         timeout 30 doublezero disconnect \
             || echo "[bridge-entrypoint] disconnect failed or timed out (continuing teardown)" >&2
     fi
-    [ -n "$RECONNECT_PID" ] && kill -TERM "$RECONNECT_PID" 2>/dev/null || true
     [ -n "$BRIDGE_PID" ] && kill -TERM "$BRIDGE_PID" 2>/dev/null || true
     kill -TERM "$BASE_PID" 2>/dev/null || true
     wait 2>/dev/null || true

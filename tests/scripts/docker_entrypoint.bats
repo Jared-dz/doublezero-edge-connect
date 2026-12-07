@@ -63,7 +63,7 @@ case "$*" in
       echo '[{"response":{"doublezero_status":{"session_status":"disconnected"}}}]'
     fi ;;
   "connect multicast") touch "$DZ_SESSION" ;;
-  disconnect) rm -f "$DZ_SESSION" ;;
+  disconnect) sleep "${DZ_DISCONNECT_SECS:-0}"; rm -f "$DZ_SESSION" ;;
 esac
 STUB
   chmod +x "$STUB_BIN/doublezero"
@@ -132,4 +132,17 @@ wait_for() {
   kill -TERM $pid; wait $pid || true
   [ ! -e "$DZ_RECONNECT_MARKER" ]
   ! grep -qx "disconnect" "$DZ_CALLS" 2>/dev/null
+}
+
+@test "a stop during the reconnect job keeps the marker it writes" {
+  stub_dz_cli; stub_long_bridge
+  mkdir -p "$(dirname "$DZ_RECONNECT_MARKER")"; touch "$DZ_RECONNECT_MARKER" "$DZ_SESSION"
+  export DZ_RECONNECT_DELAY=2 DZ_DISCONNECT_SECS=4
+  local out="$BATS_TEST_TMPDIR/out"
+  PATH="$STUB_BIN:$PATH" bash "$REPO_ROOT/docker-entrypoint.sh" >"$out" 2>&1 3>&- &
+  local pid=$!
+  wait_for 20 test -e "$BRIDGE_RAN" || { kill $pid; sed 's/^/#   /' "$out"; false; }
+  kill -TERM $pid; wait $pid || true
+  [ -e "$DZ_RECONNECT_MARKER" ] || { echo "# the marker was removed during the stop:"; sed 's/^/#   /' "$out"; false; }
+  ! grep -q "reconnected to DoubleZero" "$out"
 }
