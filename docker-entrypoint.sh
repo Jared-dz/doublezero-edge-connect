@@ -63,6 +63,7 @@ dz_connected() {
 # no disconnect).
 shutdown() {
     trap '' TERM INT   # a second signal during cleanup is ignored
+    # Stops the job, not a `connect` it has in flight; the next start covers that one.
     [ -n "$RECONNECT_PID" ] && kill -TERM "$RECONNECT_PID" 2>/dev/null || true
     if [ "$SIGNALED" = 1 ] && [ -S "$DZ_SOCK" ] && dz_connected; then
         # Before the disconnect, so a stop that times out mid-disconnect still reconnects.
