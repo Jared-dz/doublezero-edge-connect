@@ -16,6 +16,7 @@ BASE_ENTRYPOINT="${BASE_ENTRYPOINT:-/usr/local/bin/docker-entrypoint.sh}"
 DZ_SOCK="${DZ_SOCK:-/run/doublezerod/doublezerod.sock}"
 DZ_RECONNECT_MARKER="${DZ_RECONNECT_MARKER:-/var/lib/doublezero-edge-connect/reconnect}"
 DZ_RECONNECT_DELAY="${DZ_RECONNECT_DELAY:-30}"
+DZ_RECONNECT_POLL_SECS="${DZ_RECONNECT_POLL_SECS:-60}"
 
 # The previous run's socket fails doublezerod's bind but passes both waits; no daemon is up yet.
 if [ -e "$DZ_SOCK" ] || [ -L "$DZ_SOCK" ]; then
@@ -113,7 +114,7 @@ reconnect_after_stop() {
         echo "[bridge-entrypoint] reconnecting after the last stop: doublezero connect multicast (attempt $attempt/4)" >&2
         timeout 120 doublezero connect multicast >&2 \
             || echo "[bridge-entrypoint] connect attempt $attempt failed" >&2
-        for n in $(seq 1 60); do
+        for n in $(seq 1 "$DZ_RECONNECT_POLL_SECS"); do
             dz_connected && break 2
             sleep 1
         done

@@ -62,7 +62,7 @@ case "$*" in
     else
       echo '[{"response":{"doublezero_status":{"session_status":"disconnected"}}}]'
     fi ;;
-  "connect multicast") touch "$DZ_SESSION" ;;
+  "connect multicast") [ -n "${DZ_CONNECT_FAILS:-}" ] || touch "$DZ_SESSION" ;;
   disconnect) sleep "${DZ_DISCONNECT_SECS:-0}"; rm -f "$DZ_SESSION" ;;
 esac
 STUB
@@ -145,4 +145,18 @@ wait_for() {
   kill -TERM $pid; wait $pid || true
   [ -e "$DZ_RECONNECT_MARKER" ] || { echo "# the marker was removed during the stop:"; sed 's/^/#   /' "$out"; false; }
   ! grep -q "reconnected to DoubleZero" "$out"
+}
+
+@test "a reconnect that never comes up keeps the marker and the container" {
+  stub_dz_cli; stub_long_bridge
+  mkdir -p "$(dirname "$DZ_RECONNECT_MARKER")"; touch "$DZ_RECONNECT_MARKER"
+  export DZ_CONNECT_FAILS=1 DZ_RECONNECT_POLL_SECS=0
+  local out="$BATS_TEST_TMPDIR/out"
+  PATH="$STUB_BIN:$PATH" bash "$REPO_ROOT/docker-entrypoint.sh" >"$out" 2>&1 3>&- &
+  local pid=$!
+  wait_for 20 grep -q "could not reconnect" "$out" || { kill $pid; sed 's/^/#   /' "$out"; false; }
+  [ "$(grep -cx "connect multicast" "$DZ_CALLS")" = 4 ]
+  [ -e "$DZ_RECONNECT_MARKER" ]
+  kill -0 $pid
+  kill -TERM $pid; wait $pid || true
 }
