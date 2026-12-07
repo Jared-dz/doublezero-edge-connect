@@ -103,6 +103,8 @@ if [ ! -S "$DZ_SOCK" ]; then
 fi
 
 # A cold daemon can lose its first connect; retrying is safe.
+# A marker left by failed attempts is kept on purpose: the next start retries, even
+# after a manual connect.
 reconnect_after_stop() {
     local attempt n
     sleep "$DZ_RECONNECT_DELAY"
