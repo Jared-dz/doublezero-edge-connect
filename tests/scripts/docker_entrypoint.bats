@@ -49,3 +49,87 @@ EOF
   PATH="$STUB_BIN:$PATH" timeout 30 bash "$REPO_ROOT/docker-entrypoint.sh" >"$out" 2>&1 3>&- || rc=$?
   [ -e "$BRIDGE_RAN" ] || { echo "# the bridge never reached a live daemon (exit $rc):"; sed 's/^/#   /' "$out"; false; }
 }
+
+stub_dz_cli() {
+  export DZ_CALLS="$BATS_TEST_TMPDIR/dz-calls" DZ_SESSION="$BATS_TEST_TMPDIR/dz-session"
+  cat >"$STUB_BIN/doublezero" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$DZ_CALLS"
+case "$*" in
+  "status --json")
+    if [ -e "$DZ_SESSION" ]; then
+      echo '[{"response":{"doublezero_status":{"session_status":"BGP Session Up"}}}]'
+    else
+      echo '[{"response":{"doublezero_status":{"session_status":"disconnected"}}}]'
+    fi ;;
+  "connect multicast") touch "$DZ_SESSION" ;;
+  disconnect) rm -f "$DZ_SESSION" ;;
+esac
+STUB
+  chmod +x "$STUB_BIN/doublezero"
+  export DZ_RECONNECT_MARKER="$BATS_TEST_TMPDIR/state/reconnect" DZ_RECONNECT_DELAY=0
+}
+
+stub_long_bridge() {
+  cat >"$STUB_BIN/doublezero-edge-connect" <<'STUB'
+#!/usr/bin/env bash
+touch "$BRIDGE_RAN"
+exec sleep 30
+STUB
+  chmod +x "$STUB_BIN/doublezero-edge-connect"
+}
+
+wait_for() {
+  local limit=$(( $1 * 10 )); shift
+  for _ in $(seq 1 "$limit"); do "$@" && return 0; sleep 0.1; done
+  return 1
+}
+
+@test "a stop that disconnected a live session is reconnected on the next start" {
+  stub_dz_cli; stub_long_bridge
+  mkdir -p "$(dirname "$DZ_RECONNECT_MARKER")"; touch "$DZ_RECONNECT_MARKER"
+  local out="$BATS_TEST_TMPDIR/out"
+  PATH="$STUB_BIN:$PATH" bash "$REPO_ROOT/docker-entrypoint.sh" >"$out" 2>&1 3>&- &
+  local pid=$!
+  wait_for 20 test ! -e "$DZ_RECONNECT_MARKER" \
+    || { kill $pid; echo "# the marker was never cleared:"; sed 's/^/#   /' "$out"; false; }
+  grep -qx "connect multicast" "$DZ_CALLS"
+  [ -e "$DZ_SESSION" ]
+  kill -0 $pid || { echo "# the reconnect job ending took the container down:"; sed 's/^/#   /' "$out"; false; }
+  kill -TERM $pid; wait $pid || true
+}
+
+@test "a start with no marker never connects" {
+  stub_dz_cli; stub_long_bridge
+  local out="$BATS_TEST_TMPDIR/out"
+  PATH="$STUB_BIN:$PATH" bash "$REPO_ROOT/docker-entrypoint.sh" >"$out" 2>&1 3>&- &
+  local pid=$!
+  wait_for 20 test -e "$BRIDGE_RAN" || { kill $pid; sed 's/^/#   /' "$out"; false; }
+  sleep 1
+  kill -TERM $pid; wait $pid || true
+  ! grep -q "^connect" "$DZ_CALLS" 2>/dev/null
+}
+
+@test "SIGTERM with a live session writes the marker, then disconnects" {
+  stub_dz_cli; stub_long_bridge
+  touch "$DZ_SESSION"
+  local out="$BATS_TEST_TMPDIR/out"
+  PATH="$STUB_BIN:$PATH" bash "$REPO_ROOT/docker-entrypoint.sh" >"$out" 2>&1 3>&- &
+  local pid=$!
+  wait_for 20 test -e "$BRIDGE_RAN" || { kill $pid; sed 's/^/#   /' "$out"; false; }
+  kill -TERM $pid; wait $pid || true
+  [ -e "$DZ_RECONNECT_MARKER" ] || { echo "# no marker:"; sed 's/^/#   /' "$out"; false; }
+  grep -qx "disconnect" "$DZ_CALLS"
+  [ ! -e "$DZ_SESSION" ]
+}
+
+@test "SIGTERM with no live session leaves no marker" {
+  stub_dz_cli; stub_long_bridge
+  local out="$BATS_TEST_TMPDIR/out"
+  PATH="$STUB_BIN:$PATH" bash "$REPO_ROOT/docker-entrypoint.sh" >"$out" 2>&1 3>&- &
+  local pid=$!
+  wait_for 20 test -e "$BRIDGE_RAN" || { kill $pid; sed 's/^/#   /' "$out"; false; }
+  kill -TERM $pid; wait $pid || true
+  [ ! -e "$DZ_RECONNECT_MARKER" ]
+  ! grep -qx "disconnect" "$DZ_CALLS" 2>/dev/null
+}
